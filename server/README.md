@@ -107,8 +107,11 @@ your.host {
 ```sh
 cd frontend/apps/mobile/android
 EXPO_PUBLIC_CINDY_AUTH_REGION=global EXPO_PUBLIC_CINDY_SERVER_URL=https://your.host \
-  ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a
+  ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a \
+  -Pexpo.useLegacyPackaging=true -Pandroid.enableBundleCompression=true
 ```
+
+后两个参数让原生库和 JS bundle 在 APK 里压缩存放，APK 从约 122MB 降到约 55MB。模拟器上冷启动时间没有可测出的差别（约 1.3 秒），代价是安装后占用的存储略多。“识别我的声音”用的 onnxruntime 约占 12MB（压缩后），文档预览和公式引擎以字符串形式内嵌在 bundle 里约占 14MB（压缩前），要再缩小只能砍这两块功能。
 
 对上游移动端源码的改动记在 `docs/UPSTREAM.md`。
 
