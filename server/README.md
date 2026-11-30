@@ -17,10 +17,77 @@ CINDY_SERVER_DB=./cindy-server.db \
 | `CINDY_SERVER_ALLOWED_EMAILS` | **必填**。逗号分隔的允许登录邮箱，不在名单里的邮箱拿不到验证码。 |
 | `CINDY_SERVER_ADDR` | 监听地址，默认 `127.0.0.1:8787`。 |
 | `CINDY_SERVER_DB` | SQLite 文件，默认 `./cindy-server.db`。 |
+| `CINDY_SERVER_TELEGRAM_TOKEN` | 可选。Telegram bot 的 token，用来推送登录验证码。 |
+| `CINDY_SERVER_TELEGRAM_CHAT_ID` | 可选。接收验证码的 Telegram 聊天 ID。与上一项必须同时设置才启用。 |
 
-## 登录方式
+## 登录与验证码
 
-没有邮件通道。客户端请求验证码后，6 位验证码会打印在服务端的 stderr 里（10 分钟有效，同一邮箱 30 秒内只能请求一次，错 5 次作废）。你在服务端日志里看到验证码，填进客户端即可。
+服务端不发邮件。客户端请求验证码后，服务端生成 6 位验证码（10 分钟有效，同一邮箱 30 秒内只能请求一次，错 5 次作废，每个邮箱只保留最新一个码，重启服务会丢失未使用的码），再按下面两种方式之一交给你。
+
+- 配置了 Telegram：验证码只推送到你的 Telegram，不写日志。
+- 未配置，或推送失败：验证码打印在服务端 stderr（`[cindy-server] 登录验证码 <邮箱>: <验证码>`），用 `journalctl -u cindy-server` 查看。推送失败不会让登录卡住。
+
+登录接口接受 `clientType` 为 `desktop` 和 `mobile`，不接受 `web`。
+
+## 配置 Telegram 推送
+
+1. 在 Telegram 里找 `@BotFather`，发 `/newbot`，按提示建 bot，拿到 token（形如 `123456789:AAH...`）。
+2. 打开你的 bot，点 Start 并发一条任意消息。bot 不能先给你发消息。
+3. 访问 `https://api.telegram.org/bot<token>/getUpdates`，在返回的 JSON 里找 `"chat":{"id":数字}`，这个数字就是 chat id。
+4. 把两个值写进环境变量并重启服务。
+
+token 等同于 bot 的密码，不要写进代码、仓库或日志，只放在权限为 600 的环境文件里。token 泄露后在 BotFather 里发 `/revoke` 换新的，再更新环境文件并重启服务。
+
+服务端启动时会检查这两个值的格式，token 只允许字母、数字和 `:`、`_`、`-`，chat id 只允许数字（群组为负数），格式不对就当作未配置。发送用 Rust 内置的 HTTPS 客户端，错误信息里不带 token。
+
+## 部署示例（systemd + Caddy）
+
+假设二进制在 `/usr/local/bin/cindy-server`。先建环境文件，权限只给 root：
+
+```sh
+sudo install -m 600 -o root -g root /dev/null /etc/cindy-server.env
+sudo tee /etc/cindy-server.env >/dev/null <<'ENV'
+CINDY_SERVER_ALLOWED_EMAILS=you@example.com
+CINDY_SERVER_ADDR=127.0.0.1:8787
+CINDY_SERVER_DB=/var/lib/cindy-server/cindy-server.db
+CINDY_SERVER_TELEGRAM_TOKEN=<bot token>
+CINDY_SERVER_TELEGRAM_CHAT_ID=<chat id>
+ENV
+```
+
+systemd 在启动服务前以 root 身份读取 `EnvironmentFile`，所以服务用户不需要读权限。单元文件示例（服务用户 `cindy`，数据库目录 `/var/lib/cindy-server` 需提前建好并归该用户所有）：
+
+```ini
+[Unit]
+Description=cindy-server
+After=network.target
+
+[Service]
+User=cindy
+EnvironmentFile=/etc/cindy-server.env
+ExecStart=/usr/local/bin/cindy-server
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/cindy-server
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
+```
+
+改完环境文件或单元后执行 `sudo systemctl daemon-reload && sudo systemctl restart cindy-server`。重启会丢失尚未使用的验证码。
+
+Caddy 反代（自动签发 HTTPS 证书，WebSocket 无需额外配置）：
+
+```
+your.host {
+    reverse_proxy 127.0.0.1:8787
+}
+```
+
+没有域名时可以用 `<IP 中划线形式>.sslip.io`，例如 IP 为 `1.2.3.4` 时写 `1-2-3-4.sslip.io`。
 
 ## 公网使用
 
@@ -35,11 +102,22 @@ CINDY_SERVER_DB=./cindy-server.db \
 
 配置后登录和设备互联都走这个地址；模型网关仍指向官方地址（本服务不提供）。地址不合法时客户端只记日志并回到官方地址。改完需要重启应用。
 
+移动端（Android）把地址写死在构建里，用构建期变量 `EXPO_PUBLIC_CINDY_SERVER_URL`（只接受 https）：
+
+```sh
+cd frontend/apps/mobile/android
+EXPO_PUBLIC_CINDY_AUTH_REGION=global EXPO_PUBLIC_CINDY_SERVER_URL=https://your.host \
+  ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a
+```
+
+对上游移动端源码的改动记在 `docs/UPSTREAM.md`。
+
 ## 接口
 
 - `GET /api/auth/providers`、`POST /api/auth/discovery`、`POST /api/auth/sso/discovery`
 - `POST /api/auth/email/request-code`、`POST /api/auth/email/verify-code`
 - `POST /api/auth/refresh`（刷新令牌一次性，轮换后旧的失效）、`POST /api/auth/logout`
+- `GET /api/me`（当前登录用户和会员信息，移动端依赖）
 - `GET /api/device-link/devices`、`GET /api/device-link/ws`（WebSocket 中继）
 
 ## 测试
