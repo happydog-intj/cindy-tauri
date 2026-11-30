@@ -178,7 +178,13 @@ impl PiSession {
                             v["message"] = json!(format!("{}{msg}", crate::bang_cmd::context_block(&runs)));
                         }
                     }
-                    let _ = self.send(&v);
+                    // 写 stdin 失败以前被静默丢弃，会话表现为"发了消息没反应"；现在记日志，prompt 另记一行方便对时间。
+                    let kind = v["type"].as_str().unwrap_or("?").to_string();
+                    match self.send(&v) {
+                        Ok(()) if kind == "prompt" => eprintln!("[maker:{}] sent prompt id={}", self.session_id, v["id"]),
+                        Ok(()) => {}
+                        Err(e) => eprintln!("[maker:{}] send {kind} to pi failed: {e}", self.session_id),
+                    }
                 }
                 Action::MakerEvent(e) => self.sink.maker_event(&self.session_id, e),
                 Action::UserMessage { client_id, content } => self.sink.user_message(&self.session_id, &client_id, &content),
