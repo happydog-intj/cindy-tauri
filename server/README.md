@@ -115,6 +115,27 @@ EXPO_PUBLIC_CINDY_AUTH_REGION=global EXPO_PUBLIC_CINDY_SERVER_URL=https://your.h
 
 对上游移动端源码的改动记在 `docs/UPSTREAM.md`。
 
+### APK 分发
+
+打包后用 `scripts/publish-apk.sh` 把 APK 传到 VM，手机打开 `https://your.host/app/` 即可下载。这个路径由 Caddy 用 HTTP Basic 保护，用户名 `cindy`，其余路径仍转给服务端。首次配置需要在 VM 上建 `/var/www/cindy-app/` 并加 Caddy 片段（密码用 `caddy hash-password` 生成哈希，明文不要写进仓库）：
+
+```
+your.host {
+    handle_path /app/* {
+        basic_auth {
+            cindy <caddy hash-password 生成的哈希>
+        }
+        root * /var/www/cindy-app
+        file_server
+    }
+    handle {
+        reverse_proxy 127.0.0.1:8787
+    }
+}
+```
+
+APK 里写死了服务端地址，不含账号信息，但密码仍要保管好。
+
 ## 接口
 
 - `GET /api/auth/providers`、`POST /api/auth/discovery`、`POST /api/auth/sso/discovery`
