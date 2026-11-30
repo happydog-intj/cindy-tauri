@@ -1,6 +1,7 @@
 //! 自用的最小 Cindy 后端：邮箱验证码登录 + 设备互联中继。
 pub mod auth;
 pub mod db;
+pub mod notify;
 pub mod relay;
 
 use axum::Router;

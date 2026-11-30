@@ -31,11 +31,13 @@ pub struct AuthState {
     pending: Mutex<HashMap<String, Pending>>,
     /// 测试用：固定验证码，同时不打印。
     pub fixed_code: Option<String>,
+    /// 配置后验证码推送到 Telegram，不再写日志（推送失败时才写日志兜底）。
+    pub telegram: Option<crate::notify::Telegram>,
 }
 
 impl AuthState {
     pub fn new(db: Arc<Db>, allowed: Vec<String>, fixed_code: Option<String>) -> Self {
-        Self { db, allowed, pending: Mutex::new(HashMap::new()), fixed_code }
+        Self { db, allowed, pending: Mutex::new(HashMap::new()), fixed_code, telegram: crate::notify::Telegram::from_env() }
     }
 }
 
@@ -99,20 +101,35 @@ async fn request_code(State(s): State<Arc<AuthState>>, Json(b): Json<Value>) -> 
         return Json(json!({ "status": "sent" })).into_response();
     }
     let now = now_ms();
-    let mut p = s.pending.lock().unwrap();
-    p.retain(|_, v| v.expires > now);
-    if p.get(&email).is_some_and(|v| now - v.requested_at < REQUEST_GAP_MS) {
-        return error(StatusCode::TOO_MANY_REQUESTS, "RATE_LIMITED");
-    }
-    let code = s.fixed_code.clone().unwrap_or_else(|| {
-        let mut n = [0u8; 4];
-        getrandom::fill(&mut n).expect("系统随机数不可用");
-        format!("{:06}", u32::from_le_bytes(n) % 1_000_000)
-    });
+    let code = {
+        let mut p = s.pending.lock().unwrap();
+        p.retain(|_, v| v.expires > now);
+        if p.get(&email).is_some_and(|v| now - v.requested_at < REQUEST_GAP_MS) {
+            return error(StatusCode::TOO_MANY_REQUESTS, "RATE_LIMITED");
+        }
+        let code = s.fixed_code.clone().unwrap_or_else(|| {
+            let mut n = [0u8; 4];
+            getrandom::fill(&mut n).expect("系统随机数不可用");
+            format!("{:06}", u32::from_le_bytes(n) % 1_000_000)
+        });
+        p.insert(email.clone(), Pending { code: code.clone(), expires: now + CODE_TTL_MS, attempts: 0, requested_at: now });
+        code
+    };
     if s.fixed_code.is_none() {
-        eprintln!("[cindy-server] 登录验证码 {email}: {code}（10 分钟内有效）");
+        let sent = match &s.telegram {
+            Some(t) => match t.send_code(&email, &code).await {
+                Ok(()) => true,
+                Err(e) => {
+                    eprintln!("[cindy-server] Telegram 推送失败，验证码改写日志: {e}");
+                    false
+                }
+            },
+            None => false,
+        };
+        if !sent {
+            eprintln!("[cindy-server] 登录验证码 {email}: {code}（10 分钟内有效）");
+        }
     }
-    p.insert(email, Pending { code, expires: now + CODE_TTL_MS, attempts: 0, requested_at: now });
     Json(json!({ "status": "sent" })).into_response()
 }
 
