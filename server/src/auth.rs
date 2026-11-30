@@ -120,7 +120,7 @@ async fn verify_code(State(s): State<Arc<AuthState>>, Json(b): Json<Value>) -> R
     let (Some(email), Some(code), Some(device)) = (str_field(&b, "email"), str_field(&b, "code"), str_field(&b, "deviceId")) else {
         return error(StatusCode::BAD_REQUEST, "INVALID_PARAMS");
     };
-    if b.get("clientType").and_then(Value::as_str) != Some("desktop") || device.len() > 128 {
+    if !matches!(b.get("clientType").and_then(Value::as_str), Some("desktop" | "mobile")) || device.len() > 128 {
         return error(StatusCode::BAD_REQUEST, "INVALID_PARAMS");
     }
     let email = email.trim().to_lowercase();
@@ -148,6 +148,12 @@ async fn refresh(State(s): State<Arc<AuthState>>, Json(b): Json<Value>) -> Respo
     issue(&s.db, &id.user_id, &id.email, &id.device_id).map_or_else(|e| e, |v| Json(v).into_response())
 }
 
+async fn me(State(s): State<Arc<AuthState>>, headers: HeaderMap) -> Response {
+    let Some(id) = authed(&s.db, &headers) else { return error(StatusCode::UNAUTHORIZED, "INVALID_TOKEN") };
+    let m = membership(&id.user_id, &id.email);
+    Json(json!({ "membership": m, "passportId": id.user_id, "identities": [m] })).into_response()
+}
+
 async fn logout(State(s): State<Arc<AuthState>>, headers: HeaderMap) -> Response {
     let Some(id) = authed(&s.db, &headers) else { return error(StatusCode::UNAUTHORIZED, "INVALID_TOKEN") };
     s.db.revoke(&id.user_id, &id.device_id);
@@ -161,6 +167,7 @@ pub fn routes(s: Arc<AuthState>) -> Router {
         .route("/api/auth/sso/discovery", post(sso_discovery))
         .route("/api/auth/email/request-code", post(request_code))
         .route("/api/auth/email/verify-code", post(verify_code))
+        .route("/api/me", get(me))
         .route("/api/auth/refresh", post(refresh))
         .route("/api/auth/logout", post(logout))
         .with_state(s)

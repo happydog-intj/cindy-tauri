@@ -105,6 +105,25 @@ async fn code_rules() {
 }
 
 #[tokio::test]
+async fn mobile_client_type_can_log_in() {
+    let base = start(&["me@example.com"]).await;
+    assert_eq!(post(&base, "/api/auth/email/request-code", json!({ "email": "me@example.com" }), None).await.0, 200);
+    let verify = |t: &str| post(&base, "/api/auth/email/verify-code", json!({ "email": "me@example.com", "code": "123456", "deviceId": "phone", "clientType": t }), None);
+    assert_eq!(verify("web").await.0, 400, "未知客户端类型仍被拒绝");
+    let (st, v) = verify("mobile").await;
+    assert_eq!(st, 200, "{v}");
+    let token = v["accessToken"].as_str().unwrap().to_string();
+    let res = reqwest::Client::new().get(format!("http://{base}/api/me")).bearer_auth(&token).send().await.unwrap();
+    assert_eq!(res.status().as_u16(), 200);
+    let me: Value = res.json().await.unwrap();
+    assert_eq!(me["membership"]["email"], "me@example.com");
+    assert_eq!(me["passportId"], v["membership"]["passportId"]);
+    assert_eq!(me["identities"].as_array().unwrap().len(), 1);
+    let res = reqwest::Client::new().get(format!("http://{base}/api/me")).send().await.unwrap();
+    assert_eq!(res.status().as_u16(), 401);
+}
+
+#[tokio::test]
 async fn relay_routes_between_devices_of_one_account() {
     let base = start(&["me@example.com", "you@example.com"]).await;
     let desk = login(&base, "me@example.com", "desk").await;

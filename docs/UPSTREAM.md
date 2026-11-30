@@ -29,6 +29,17 @@
 | `frontend/packages/maker-shared/src/permissionMode.ts` | `requiresFullAccessConfirmation` 恒返回 `false`：切换到"完全访问"不再弹二次确认。聊天框、设置里的新任务默认权限、新建任务弹层、IM 远程切换四处共用这一个函数，所以只改这里。上游原逻辑：目标是 `bypassPermissions` 且当前不是时返回 true。 | 本次提交 |
 | `frontend/apps/desktop/src/renderer/i18n/index.ts`、`main-entry.tsx`、`recording-preview-entry.tsx`、`region-screenshot-entry.tsx`、`region-screenshot-pin-entry.tsx`、`remote-desktop-viewer-entry.tsx`、`resource-usage-entry.tsx`、`sidebar-window-entry.tsx`、`lib/deviceName.ts` | 翻译按需加载：上游把 12 种语言的 JSON（共约 13 MB）静态导入，首屏要先解析约 11 MB 的 JS。改成每种语言一个动态 `import()` 加载器（`localeLoaders`），`init` 时不带资源，新增导出 `ensureLocaleLoaded` 和 `i18nReady`（当前语言及其回退语言加载完成），并包装 `i18n.changeLanguage` 使其先加载再切换。各入口在首次渲染前 await `i18nReady`（`main-entry.tsx` 在 async 入口开头，其余入口把 `render` 包进 `i18nReady.then`，没有重排缩进）。`deviceName.ts` 不再导入整份 `en/common.json`，改用内联常量 `UNKNOWN_DEVICE_EN`（值与 `bots.cloud.unknownDevice` 一致）。同步上游后要重做；上游若新增入口文件或新增静态导入 locale JSON 的地方，也要同样处理。 | 本次提交 |
 
+### 移动端（`frontend/apps/mobile/`）
+
+`sync-frontend.sh` 只带 `apps/mobile/package.json`。完整的移动端源码是后来从上游同一提交 `628f3217` 手动复制进来的（排除 `node_modules`），用来构建连自建服务端的 Android 包。本地对上游文件的改动：
+
+| 文件 | 改动 |
+| --- | --- |
+| `apps/mobile/src/config/env.ts` | 新增构建期变量 `EXPO_PUBLIC_CINDY_SERVER_URL`（只接受 https）。设置后导出 `CUSTOM_SERVER_URL`、`applyCustomServerEndpoints()`，把 `authApiBaseUrl`、`deviceLinkApiBaseUrl` 指向自建服务端，其余端点留空；同时关闭跨区域组织登录。`loadMobileEndpointsForRealm` 在设置了 `CUSTOM_SERVER_URL` 时对任何 realm 直接返回自建端点（否则登录后刷新令牌会去拉官方清单，失败后被当成令牌被拒，会话被清掉）。 |
+| `apps/mobile/src/config/useStartupEndpointGate.ts` | 设置了 `CUSTOM_SERVER_URL` 时，同步写入端点并直接放行，不拉远程 `endpoint.json`。 |
+
+同步脚本会覆盖这些文件，需要手动带回。
+
 同步后检查：上游如果又改了 `TeammatesSection.tsx`，用 `git diff` 看冲突，再重做上表的删除。`BotCreateMenu.tsx` 会被同步重新带回来，需要再删一次。
 
 `useCCSessions.ts` 的诊断日志已经还原（`613324c`），现在和上游一致。
