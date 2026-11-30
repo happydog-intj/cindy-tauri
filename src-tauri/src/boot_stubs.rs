@@ -24,8 +24,9 @@ pub const INVOKE_CHANNELS: &[&str] = &[
     "layout:reset",
     "sidebar-settings:get-project-order",
     "sidebar-settings:apply-project-order",
+    "sidebar-settings:set-project-hidden",
 ];
-pub const SYNC_CHANNELS: &[&str] = &["accessibility-support:get-sync", "voice-input:get-microphone-permission-cached", "layout:get"];
+pub const SYNC_CHANNELS: &[&str] = &["sidebar-settings:load-snapshot-sync", "accessibility-support:get-sync", "voice-input:get-microphone-permission-cached", "layout:get"];
 
 fn fail<T>(code: &str, msg: impl AsRef<str>) -> Result<T, String> {
     Err(format!("[{code}] {}", msg.as_ref()))
@@ -50,6 +51,7 @@ pub fn device_id(data_dir: &Path) -> String {
 pub struct BootStubs {
     layout_file: PathBuf,
     order_file: PathBuf,
+    hidden_file: PathBuf,
     device_id: String,
     pi_binary: Option<PathBuf>,
     owner: Arc<Owner>,
@@ -70,6 +72,7 @@ impl BootStubs {
         Self {
             layout_file: data_dir.join("layout.v1.json"),
             order_file: data_dir.join("project-order.v1.json"),
+            hidden_file: data_dir.join("hidden-projects.v1.json"),
             device_id: device_id(data_dir),
             pi_binary,
             owner,
@@ -92,6 +95,22 @@ impl BootStubs {
     fn read_layout(&self) -> Value {
         let raw = std::fs::read_to_string(&self.layout_file).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok());
         coerce_layout(&raw.unwrap_or(Value::Null)).0
+    }
+
+    fn read_hidden(&self) -> Vec<String> {
+        std::fs::read_to_string(&self.hidden_file)
+            .ok()
+            .and_then(|t| serde_json::from_str::<Vec<String>>(&t).ok())
+            .unwrap_or_default()
+    }
+
+    fn settings_snapshot(&self) -> Value {
+        let mut v = self.owner.stamp();
+        v["pinnedOrderIsAuthoritative"] = json!(false);
+        v["pinnedOrder"] = json!([]);
+        v["hiddenProjectKeys"] = json!(self.read_hidden());
+        v["hiddenMainViewGhostIds"] = json!([]);
+        v
     }
 
     fn order_snapshot(&self) -> Value {
@@ -154,6 +173,38 @@ impl BootStubs {
                 self.emitter.emit_args("sidebar-settings:project-order-changed", vec![snapshot.clone(), self.owner.stamp()]);
                 Ok(snapshot)
             }
+            "sidebar-settings:set-project-hidden" => {
+                let _g = self.write_lock.lock().unwrap();
+                let req = args.first().unwrap_or(&Value::Null);
+                if !req.is_object() || !self.owner.is_current(req.get("dataOwnerId").unwrap_or(&Value::Null), req.get("ownerGeneration").unwrap_or(&Value::Null)) {
+                    return Some(fail("PRECONDITION_FAILED", "active account changed during sidebar mutation"));
+                }
+                let key = match req.get("projectKey").and_then(Value::as_str) {
+                    Some(k) if !k.is_empty() && k.encode_utf16().count() <= 4096 => k.to_string(),
+                    _ => return Some(fail("INVALID_PARAMS", "invalid sidebar project key")),
+                };
+                let Some(hidden) = req.get("hidden").and_then(Value::as_bool) else {
+                    return Some(fail("INVALID_PARAMS", "invalid sidebar project hidden state"));
+                };
+                let mut keys = self.read_hidden();
+                let already = keys.contains(&key);
+                if already == hidden {
+                    return Some(Ok(json!(false)));
+                }
+                if hidden {
+                    if keys.len() >= 4096 {
+                        return Some(fail("INVALID_PARAMS", "too many hidden sidebar projects"));
+                    }
+                    keys.push(key);
+                } else {
+                    keys.retain(|k| *k != key);
+                }
+                if let Err(e) = write_json(&self.hidden_file, &json!(keys)) {
+                    return Some(Err(e));
+                }
+                self.emitter.emit_args("sidebar-settings:hidden-project-keys-changed", vec![json!(keys), self.owner.stamp()]);
+                Ok(json!(true))
+            }
             _ => return None,
         })
     }
@@ -166,6 +217,7 @@ impl BootStubs {
                 json!({ "ok": false, "status": "unknown", "error": "voice input is not available in the Tauri build yet" })
             }
             "layout:get" => json!({ "layout": self.read_layout() }),
+            "sidebar-settings:load-snapshot-sync" => self.settings_snapshot(),
             _ => return None,
         })
     }
