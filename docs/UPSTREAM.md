@@ -37,6 +37,7 @@
 | --- | --- |
 | `apps/mobile/src/config/env.ts` | 新增构建期变量 `EXPO_PUBLIC_CINDY_SERVER_URL`（只接受 https）。设置后导出 `CUSTOM_SERVER_URL`、`applyCustomServerEndpoints()`，把 `authApiBaseUrl`、`deviceLinkApiBaseUrl` 指向自建服务端，其余端点留空；同时关闭跨区域组织登录。`loadMobileEndpointsForRealm` 在设置了 `CUSTOM_SERVER_URL` 时对任何 realm 直接返回自建端点（否则登录后刷新令牌会去拉官方清单，失败后被当成令牌被拒，会话被清掉）。 |
 | `apps/mobile/src/config/useStartupEndpointGate.ts` | 设置了 `CUSTOM_SERVER_URL` 时，同步写入端点并直接放行，不拉远程 `endpoint.json`。 |
+| `apps/mobile/app/(auth)/login.tsx`、`src/components/LoginSkinControls.tsx`、`src/auth/loginMessages.ts`、`src/auth/__tests__/loginSkinStates.test.ts` | 验证码页点 Resend 成功后，在错误文本的位置显示 4 秒提示（新文案 `resendSent`，12 种语言；`LoginErrorText` 新增 `tone="info"`）。上游没有这个反馈，只有倒计时。测试的变量表里补了 `resendNotice`、`setResendNotice`，并新增一个用例。 |
 
 同步脚本会覆盖这些文件，需要手动带回。
 

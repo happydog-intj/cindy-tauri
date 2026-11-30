@@ -67,7 +67,7 @@ function productionRender(name: string, state: any, overrides: Record<string, un
     auth: { loginState: state, isBusy: false, dispatchLoginAction: vi.fn(async () => undefined), clearAuthError: vi.fn() },
     loginText: (key: string) => key, authErrorText: (code: string) => code,
     identifierKind: 'phone', identifier: '13800000000', identifierFormatError: null, disabled: false, error: null,
-    backNode: null, errorNode: null, accountRecoveryNode: null, resendDeadline: null, ssoOrgMode: false, ssoOrg: '', ssoOrgHistory: [], ssoOrgHistoryOpen: false,
+    backNode: null, errorNode: null, accountRecoveryNode: null, resendDeadline: null, resendNotice: false, setResendNotice: vi.fn(), ssoOrgMode: false, ssoOrg: '', ssoOrgHistory: [], ssoOrgHistoryOpen: false,
     socialProviderModes: new Map([['apple', 'native'], ['google', 'browser']]),
     requireConsent: vi.fn((action: () => void) => action()), Platform: { OS: 'android' },
     LoginConsentRow: 'LoginConsentRow', consentAccepted: false, setConsentAccepted: vi.fn(), openLegalLink: vi.fn(),
@@ -162,6 +162,33 @@ describe('production login state renderers', () => {
     submit.onPress();
     if (verificationCode.length === 6) expect(rendered.bindings.auth.dispatchLoginAction).toHaveBeenCalledWith(expect.objectContaining({ type: 'verify-code', code: verificationCode }));
     else expect(rendered.bindings.auth.dispatchLoginAction).not.toHaveBeenCalled();
+  });
+
+  it('shows the resend notice only after a successful resend and lets an error take its place', async () => {
+    const state = { step: 'verification-code', kind: 'email', identifier: 'a@example.invalid' };
+    const setResendNotice = vi.fn();
+    const ok = productionRender('renderVerification', state, {
+      auth: { loginState: state, isBusy: false, dispatchLoginAction: vi.fn(async () => true) }, setResendNotice, setResendDeadline: vi.fn(), createResendDeadline: () => 1,
+    });
+    expect(control(ok.tree, 'login.resendNotice')).toBeUndefined();
+    const resend = ok.tree.props.children.flat(Infinity).find((c: any) => c?.props?.testID === 'login.resendButton');
+    await resend.props.onResend();
+    expect(setResendNotice).toHaveBeenCalledWith(true);
+
+    const failed = vi.fn();
+    const bad = productionRender('renderVerification', state, {
+      auth: { loginState: state, isBusy: false, dispatchLoginAction: vi.fn(async () => false) }, setResendNotice: failed, setResendDeadline: vi.fn(), createResendDeadline: () => 1,
+    });
+    const badResend = bad.tree.props.children.flat(Infinity).find((c: any) => c?.props?.testID === 'login.resendButton');
+    await badResend.props.onResend();
+    expect(failed).not.toHaveBeenCalled();
+
+    const shown = productionRender('renderVerification', state, { resendNotice: true });
+    expect(control(shown.tree, 'login.resendNotice')).toBeDefined();
+    const withError = productionRender('renderVerification', state, {
+      resendNotice: true, errorNode: React.createElement('LoginErrorText', { testID: 'login.error' }, 'x'),
+    });
+    expect(control(withError.tree, 'login.resendNotice')).toBeUndefined();
   });
 
   it('renders the correct binding control for each authoritative substate', () => {

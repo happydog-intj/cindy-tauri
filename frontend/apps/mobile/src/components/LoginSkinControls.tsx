@@ -1012,9 +1012,12 @@ export function LoginBackButton({
 export function LoginErrorText({
   children,
   testID,
+  tone = 'error',
 }: {
   children: ReactNode;
   testID?: string;
+  /** 'info' 用于非错误的状态提示(如验证码已重发),版式与错误一致。 */
+  tone?: 'error' | 'info';
 }) {
   const styles = useThemedStyles(makeStyles);
   // 外层定高容器承载垂直居中(iOS Text 不支持 textAlignVertical,统一用 View 布局)
@@ -1023,7 +1026,7 @@ export function LoginErrorText({
       <Text
         accessibilityRole="alert"
         numberOfLines={2}
-        style={styles.errorTextLabel}
+        style={[styles.errorTextLabel, tone === 'info' && styles.infoTextLabel]}
         testID={testID}
       >
         {children}
@@ -1613,6 +1616,9 @@ const makeStyles = (colors: ThemeColors) =>
     fontSize: LOGIN_ERROR_TEXT.font,
     fontWeight: fontWeight.regular,
     textAlign: 'center',
+  },
+  infoTextLabel: {
+    color: colors.login.titleText,
   },
   methodRow: {
     backgroundColor: colors.login.actionControlBg,

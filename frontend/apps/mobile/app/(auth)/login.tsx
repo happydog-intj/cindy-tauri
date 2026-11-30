@@ -280,6 +280,13 @@ export function LoginScreen({
   // 60s 重发倒计时(Step 3a 契约):绝对 deadline,进入 verification-code 步骤
   // (= request-code 成功返回)起算;重发成功重置、失败保持;离开步骤清空。
   const [resendDeadline, setResendDeadline] = useState<number | null>(null);
+  // 重发成功后的短暂提示(几秒后自动消失);进入/离开验证码步骤时清空。
+  const [resendNotice, setResendNotice] = useState(false);
+  useEffect(() => {
+    if (!resendNotice) return;
+    const timer = setTimeout(() => setResendNotice(false), 4000);
+    return () => clearTimeout(timer);
+  }, [resendNotice]);
   const [accountDeletionStatus, setAccountDeletionStatus] =
     useState<AccountDeletionStatus | null>(null);
   const [accountSwitcherVisible, setAccountSwitcherVisible] = useState(false);
@@ -352,6 +359,7 @@ export function LoginScreen({
       ? `${auth.loginState.kind}:${auth.loginState.identifier}`
       : null;
   useEffect(() => {
+    setResendNotice(false);
     setResendDeadline(
       verificationIdentity == null ? null : createResendDeadline(Date.now()),
     );
@@ -881,7 +889,10 @@ export function LoginScreen({
         kind: state.kind,
         identifier: state.identifier,
       });
-      if (ok) setResendDeadline(createResendDeadline(Date.now()));
+      if (ok) {
+        setResendDeadline(createResendDeadline(Date.now()));
+        setResendNotice(true);
+      }
     };
     return (
       <LoginPanel testID="login.panel.verification">
@@ -912,7 +923,12 @@ export function LoginScreen({
           onPress={verify}
           testID="login.verifyButton"
         />
-        {errorNode}
+        {errorNode ??
+          (resendNotice ? (
+            <LoginErrorText testID="login.resendNotice" tone="info">
+              {loginText('resendSent')}
+            </LoginErrorText>
+          ) : null)}
       </LoginPanel>
     );
   };
