@@ -2,7 +2,7 @@
  * 侧栏「自动收起」的显示上限配置。
  * ---------------------------------------------------------------------------
  * 默认值(三类分开):
- *   - 项目内会话(每个项目下的会话列表):最多 5 条;
+ *   - 项目内会话(每个项目下的会话列表):最多 10 条;
  *   - 对话段(顶层「对话」):最多 10 条;
  *   - 项目列表:最多 20 个。
  * 超出部分收起,底部「显示全部 N 项」一键展开(逻辑见 sessionListCollapse.ts)。
@@ -20,7 +20,7 @@ const DIALOGUE_LIMIT_KEY = 'sidebar.collapse.dialogueLimit';
 const PROJECT_LIMIT_KEY = 'sidebar.collapse.projectLimit';
 
 /** 项目内会话列表默认上限。 */
-export const DEFAULT_PROJECT_SESSION_COLLAPSE_LIMIT = 5;
+export const DEFAULT_PROJECT_SESSION_COLLAPSE_LIMIT = 10;
 /** 对话段默认上限。 */
 export const DEFAULT_DIALOGUE_COLLAPSE_LIMIT = 10;
 /** 项目列表默认上限。 */
@@ -37,7 +37,7 @@ function readLimit(key: string, fallback: number): number {
   }
 }
 
-/** 项目内会话列表的折叠上限(默认 5,localStorage 'sidebar.collapse.projectSessionLimit' 覆盖)。 */
+/** 项目内会话列表的折叠上限(默认 10,localStorage 'sidebar.collapse.projectSessionLimit' 覆盖)。 */
 export function getProjectSessionCollapseLimit(): number {
   return readLimit(PROJECT_SESSION_LIMIT_KEY, DEFAULT_PROJECT_SESSION_COLLAPSE_LIMIT);
 }
