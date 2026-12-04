@@ -2,7 +2,6 @@ import { SessionTaskMenu } from './SessionTaskMenu';
 import { isSharedTaskPeer } from '@cindy/device-link';
 import { getSessionListActivityAt } from '@cindy/maker-shared/session-activity';
 import { TaskTagMenuSection, TaskTagEditor, TaskTagDots } from '@/features/task-tags/TaskTags';
-import { Button } from '@/components/ui/button';
 /**
  * SessionCard — sidebar-card-mode 下的单条会话卡片（SessionItem 的瀑布流形态）
  * ---------------------------------------------------------------------------
@@ -31,8 +30,8 @@ import type {
   DragEvent as ReactDragEvent,
   MouseEvent as ReactMouseEvent,
   ReactNode,
-  RefObject,
 } from 'react';
+import { ArchiveConfirmPopover } from './ArchiveConfirmPopover';
 import { Archive, ChevronRight, Crown, EllipsisVertical, Undo } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { withSidebarNavigation, type SidebarNavigationProps } from './sidebarNavigation';
@@ -106,7 +105,6 @@ const log = createLogger('SessionCard');
 const CARD_TITLE_STATUS_SLOT_CLASS =
   'inline-flex h-[1em] w-3 items-center justify-center align-[-0.08em]';
 /** 卡片归档确认胶囊的尺寸类:胶囊本体与标题行里的隐形占位共用,保证宽度一致。 */
-const CARD_ARCHIVE_CONFIRM_CLASS = 'w-max min-w-14 whitespace-nowrap';
 const CARD_TITLE_META_SLOT_CLASS =
   'ml-1 inline-flex h-[1em] w-3 items-center justify-center align-[-0.08em]';
 
@@ -316,7 +314,6 @@ export const SessionCard = withSidebarNavigation<SessionCardProps>(function Sess
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null);
   const [archivePending, setArchivePending] = useState(false);
   const [shareExportOpen, setShareExportOpen] = useState(false);
-  const confirmPillRef = useRef<HTMLButtonElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const dragStartTargetRef = useRef<Element | null>(null);
 
@@ -448,23 +445,6 @@ export const SessionCard = withSidebarNavigation<SessionCardProps>(function Sess
     if (isActive && !navigationOnly) scrollIntoNearestView(cardRef.current);
   }, [isActive, navigationOnly]);
 
-  // archive 两步确认生命周期（redesign 稿：3s 超时 + 点外面撤回）
-  useEffect(() => {
-    if (!archivePending) return;
-    const dismiss = () => setArchivePending(false);
-    const timer = setTimeout(dismiss, 3000);
-    const onDocMouseDown = (e: MouseEvent) => {
-      const pill = confirmPillRef.current;
-      if (pill && e.target instanceof Node && pill.contains(e.target)) return;
-      dismiss();
-    };
-    document.addEventListener('mousedown', onDocMouseDown, true);
-    return () => {
-      clearTimeout(timer);
-      document.removeEventListener('mousedown', onDocMouseDown, true);
-    };
-  }, [archivePending]);
-
   useEffect(() => {
     if (isEditing) setArchivePending(false);
   }, [isEditing]);
@@ -484,8 +464,10 @@ export const SessionCard = withSidebarNavigation<SessionCardProps>(function Sess
       toast.warning(t('ccAgent.remoteSession.actionsUnavailable'));
       return;
     }
-    onAction(session.id, 'archive');
-  }, [remoteWritesBlocked, session.id, onAction, t]);
+    // 菜单入口与行内归档按钮同一套气泡确认:气泡锚在该按钮上(气泡打开期间按钮常显)。
+    prefetchDirtyWorktreeForRemoval(session.id, session.deviceLinkDeviceId);
+    setArchivePending(true);
+  }, [remoteWritesBlocked, session.id, session.deviceLinkDeviceId, t]);
   const handleUnarchiveSelect = useCallback(() => {
     if (remoteWritesBlocked) {
       toast.warning(t('ccAgent.remoteSession.actionsUnavailable'));
@@ -862,7 +844,8 @@ export const SessionCard = withSidebarNavigation<SessionCardProps>(function Sess
                 canQuickArchive={canQuickArchive}
                 archivePending={archivePending}
                 setArchivePending={beginArchivePending}
-                confirmPillRef={confirmPillRef}
+                sessionId={session.id}
+                deviceLinkDeviceId={session.deviceLinkDeviceId}
                 menuOpen={menuPos !== null}
                 onOpenMenu={(e) => {
                   const rect = e.currentTarget.getBoundingClientRect();
@@ -913,12 +896,12 @@ export const SessionCard = withSidebarNavigation<SessionCardProps>(function Sess
         <div className="relative flex h-full flex-col px-[10px] pt-[8px] pb-[8px]">
           {/* 右上角 hover 操作钮(More + Archive/Undo);archivePending 时换成红色确认胶囊。
             时间在右下角(见下),操作钮放右上角空位、不和时间挤在一起。 */}
-          {!navigationOnly && !isEditing && !archivePending && (
+          {!navigationOnly && !isEditing && (
             <div
               className={cn(
                 // peer:标题行按操作钮自身的 focus-within 让位,与其显隐条件一致。
                 'peer/card-actions absolute right-[6px] top-[6px] z-10 flex items-center gap-0.5',
-                menuPos !== null
+                menuPos !== null || archivePending
                   ? 'opacity-100'
                   : 'opacity-0 group-hover/card:opacity-100 focus-within:opacity-100',
               )}
@@ -941,37 +924,23 @@ export const SessionCard = withSidebarNavigation<SessionCardProps>(function Sess
                   <Undo size={13} strokeWidth={2} />
                 </CardAction>
               ) : canQuickArchive ? (
-                <CardAction
-                  label={t('ccAgent.sidebar.sessionMenu.archived')}
-                  onClick={() => beginArchivePending(true)}
+                <ArchiveConfirmPopover
+                  open={archivePending}
+                  onOpenChange={setArchivePending}
+                  sessionId={session.id}
+                  deviceLinkDeviceId={session.deviceLinkDeviceId}
+                  onConfirm={() => onAction(session.id, 'archive-now')}
                 >
-                  <Archive size={13} strokeWidth={2} />
-                </CardAction>
+                  <CardAction
+                    label={t('ccAgent.sidebar.sessionMenu.archived')}
+                    onClick={() => beginArchivePending(true)}
+                  >
+                    <Archive size={13} strokeWidth={2} />
+                  </CardAction>
+                </ArchiveConfirmPopover>
               ) : null}
             </div>
           )}
-          {canQuickArchive && archivePending && (
-            <Button
-              variant="secondary"
-              tone="danger-surface"
-              size="xxs"
-              compact
-              ref={confirmPillRef}
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setArchivePending(false);
-                onAction(session.id, 'archive-now');
-              }}
-              onPointerDown={(e) => e.stopPropagation()}
-              onDoubleClick={(e) => e.stopPropagation()}
-              className={cn('absolute right-[6px] top-[6px] z-20', CARD_ARCHIVE_CONFIRM_CLASS)}
-              aria-label={t('ccAgent.sidebar.sessionMenu.archived')}
-            >
-              {t('ccAgent.sidebar.sessionMenu.archived')}
-            </Button>
-          )}
-
           {/* 卡片标题始终保留原来的流式盒子；编辑时只把原标题隐藏，并以绝对定位的
             24px 输入框覆盖。这样一行 / 两行标题都维持原高度，也不会凭空多出状态图标。 */}
           <div
@@ -987,7 +956,6 @@ export const SessionCard = withSidebarNavigation<SessionCardProps>(function Sess
               // 隐形占位按实际宽度让位。
               !navigationOnly &&
                 !isEditing &&
-                !archivePending &&
                 hasTitleMarks &&
                 (menuPos !== null
                   ? 'pr-14'
@@ -1019,25 +987,6 @@ export const SessionCard = withSidebarNavigation<SessionCardProps>(function Sess
               <span className="flex h-[1.22em] shrink-0 items-center gap-1.5 text-12">
                 <TaskTagDots tags={session.tags} />
                 <BotFollowMark followers={followers} />
-              </span>
-            ) : null}
-            {/* 归档确认胶囊的隐形同款占位:与胶囊同文案同样式,按实际宽度让位。
-                外包零高度容器只取宽度,不撑高单行标题,确认态卡片高度与瀑布流不动。 */}
-            {!isEditing && canQuickArchive && archivePending && hasTitleMarks ? (
-              <span aria-hidden className="h-0 shrink-0 overflow-hidden">
-                <Button
-                  variant="secondary"
-                  tone="danger-surface"
-                  size="xxs"
-                  compact
-                  type="button"
-                  tabIndex={-1}
-                  aria-hidden
-                  data-card-archive-confirm-spacer="true"
-                  className={cn('invisible pointer-events-none shrink-0', CARD_ARCHIVE_CONFIRM_CLASS)}
-                >
-                  {t('ccAgent.sidebar.sessionMenu.archived')}
-                </Button>
               </span>
             ) : null}
             {isEditing && (
@@ -1200,7 +1149,8 @@ function TimeActionsSlot({
   canUnarchive,
   archivePending,
   setArchivePending,
-  confirmPillRef,
+  sessionId,
+  deviceLinkDeviceId,
   menuOpen,
   onOpenMenu,
   onArchiveNow,
@@ -1218,7 +1168,8 @@ function TimeActionsSlot({
   canUnarchive: boolean;
   archivePending: boolean;
   setArchivePending: (v: boolean) => void;
-  confirmPillRef: RefObject<HTMLButtonElement | null>;
+  sessionId: string;
+  deviceLinkDeviceId?: string | null;
   menuOpen: boolean;
   onOpenMenu: (e: ReactMouseEvent<HTMLButtonElement>) => void;
   onArchiveNow: () => void;
@@ -1239,7 +1190,7 @@ function TimeActionsSlot({
             !navigationOnly && !archivePending &&
               'group-hover/card:opacity-0 group-hover/card:w-0 group-hover/card:overflow-hidden group-focus-within/slot:opacity-0 group-focus-within/slot:w-0 group-focus-within/slot:overflow-hidden',
             (menuOpen || yieldToOrdinalBadge) && 'opacity-0 w-0 overflow-hidden',
-            // 确认胶囊覆盖同一槽位时立即隐藏日期，避免 120ms 淡出期间文字叠在一起。
+            // 气泡确认期间操作钮保持显示，日期继续让位。
             archivePending && 'invisible opacity-0 w-0 overflow-hidden',
           )}
         >
@@ -1252,54 +1203,20 @@ function TimeActionsSlot({
           />
         </div>
 
-        {canQuickArchive && archivePending && (
-          <Button
-            variant="secondary"
-            tone="danger-surface"
-            size="xxs"
-            compact
-            aria-hidden
-            disabled
-            tabIndex={-1}
-            className="invisible col-start-1 row-start-1 w-max min-w-14 whitespace-nowrap"
-          >
-            {t('ccAgent.sidebar.sessionMenu.archived')}
-          </Button>
-        )}
         {yieldToOrdinalBadge && ordinalBadgeLabel ? (
           <span aria-hidden className="invisible col-start-1 row-start-1 inline-flex">
             <SessionOrdinalBadgeKbd label={ordinalBadgeLabel} />
           </span>
         ) : null}
-        {canQuickArchive && archivePending && (
-          <Button
-            variant="secondary"
-            tone="danger-surface"
-            size="xxs"
-            compact
-            ref={confirmPillRef}
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setArchivePending(false);
-              onArchiveNow();
-            }}
-            onPointerDown={(e) => e.stopPropagation()}
-            onDoubleClick={(e) => e.stopPropagation()}
-            className="absolute right-0 top-1/2 z-20 w-max min-w-14 -translate-y-1/2 whitespace-nowrap"
-            aria-label={t('ccAgent.sidebar.sessionMenu.archived')}
-          >
-            {t('ccAgent.sidebar.sessionMenu.archived')}
-          </Button>
-        )}
-
-        {!navigationOnly && !archivePending && (
+        {!navigationOnly && (
           <>
             <div
               aria-hidden
               className={cn(
                 'invisible col-start-1 row-start-1 h-[22px] items-center gap-0.5',
-                menuOpen ? 'flex' : 'hidden group-hover/card:flex group-focus-within/slot:flex',
+                menuOpen || archivePending
+                  ? 'flex'
+                  : 'hidden group-hover/card:flex group-focus-within/slot:flex',
               )}
             >
               <span className="size-5 shrink-0" />
@@ -1310,7 +1227,7 @@ function TimeActionsSlot({
             <div
               className={cn(
                 'absolute right-0 top-1/2 flex -translate-y-1/2 items-center gap-0.5',
-                menuOpen
+                menuOpen || archivePending
                   ? 'opacity-100'
                   : 'pointer-events-none opacity-0 group-hover/card:pointer-events-auto group-hover/card:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100',
               )}
@@ -1333,14 +1250,22 @@ function TimeActionsSlot({
                   <Undo size={14} strokeWidth={2} />
                 </CardAction>
               ) : canQuickArchive ? (
-                <CardAction
-                  variant="list"
-                  isActive={isActive}
-                  label={t('ccAgent.sidebar.sessionMenu.archived')}
-                  onClick={() => setArchivePending(true)}
+                <ArchiveConfirmPopover
+                  open={archivePending}
+                  onOpenChange={setArchivePending}
+                  sessionId={sessionId}
+                  deviceLinkDeviceId={deviceLinkDeviceId}
+                  onConfirm={onArchiveNow}
                 >
-                  <Archive size={14} strokeWidth={2} />
-                </CardAction>
+                  <CardAction
+                    variant="list"
+                    isActive={isActive}
+                    label={t('ccAgent.sidebar.sessionMenu.archived')}
+                    onClick={() => setArchivePending(true)}
+                  >
+                    <Archive size={14} strokeWidth={2} />
+                  </CardAction>
+                </ArchiveConfirmPopover>
               ) : null}
             </div>
           </>

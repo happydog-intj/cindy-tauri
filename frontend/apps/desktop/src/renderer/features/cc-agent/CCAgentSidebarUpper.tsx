@@ -3254,7 +3254,8 @@ function ExpandedView({
             // 同样要弹确认框,否则归档会静默回收可能带着未提交改动的 worktree
             // (greptile review)。'unknown' 时不摆 dirty 警告文案 —— 那会谎称有改动,
             // 走的是普通归档确认。
-            if (preflight !== 'clean' || scheduleNames.length > 0) {
+            // archive-now 来自行内气泡确认,气泡已展示同样的提醒,不再弹全局弹窗。
+            if (action !== 'archive-now' && (preflight !== 'clean' || scheduleNames.length > 0)) {
               const confirmed = await confirmDialog({
                 title: t('ccAgent.sidebar.confirmArchive.title'),
                 description: archiveConfirmDescription(t, {
@@ -4313,7 +4314,7 @@ interface RailPanelsProps {
  * 会话行 = SessionEntryList 原装(SessionItem 全量行为 + 折叠上限 +
  * 「显示全部 N 项」页脚),与展开态零差异:
  *   - 对话面板:collapseLimit = getDialogueCollapseLimit()(默认 10,24h 活动豁免);
- *   - 项目内会话:collapseLimit = getProjectSessionCollapseLimit()(默认 5);
+ *   - 项目内会话:collapseLimit = getProjectSessionCollapseLimit()(默认 10);
  *   - 项目列表:getProjectCollapseLimit()(默认 20)纯硬性上限 + 同款页脚。
  */
 function RailPanels({

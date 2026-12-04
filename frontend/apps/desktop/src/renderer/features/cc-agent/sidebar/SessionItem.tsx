@@ -1,7 +1,7 @@
 import { SessionTaskMenu } from './SessionTaskMenu';
+import { ArchiveConfirmPopover } from './ArchiveConfirmPopover';
 import { getSessionListActivityAt } from '@cindy/maker-shared/session-activity';
 import { TaskTagMenuSection, TaskTagEditor, TaskTagDots } from '@/features/task-tags/TaskTags';
-import { Button } from '@/components/ui/button';
 /**
  * SessionItem — 单条 CCS 会话行
  * ---------------------------------------------------------------------------
@@ -556,7 +556,6 @@ export const SessionItem = withSidebarNavigation<SessionItemProps>(function Sess
   // 触发 onAction(id, 'archive-now') 跳过 ConfirmDialog 直接归档。
   const [archivePending, setArchivePending] = useState(false);
   // confirm 胶囊 DOM 引用——outside-mousedown 用它判断点击是否落在自己身上。
-  const confirmPillRef = useRef<HTMLButtonElement>(null);
 
   // 归档/删除前那次 dirty-worktree 预检要在 main 侧跑 git status,是"点了归档、
   // 行还没消失"里剩下的最大一块等待。每个入口真正执行前都隔着一次人类操作
@@ -686,28 +685,6 @@ export const SessionItem = withSidebarNavigation<SessionItemProps>(function Sess
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isActive]);
 
-  // archivePending 生命周期：进入 pending → 起 4s 自动撤回 timer + document mousedown
-  // 监听（点击不在 confirm 胶囊上就立刻撤回）。退出 pending → 全部清理。这两条退路确保
-  // 用户不会因为忘了取消而误归档，也不会让 pending 态滞留把行的 hover 行为锁死。
-  useEffect(() => {
-    if (!archivePending) return;
-    const dismiss = () => {
-      setArchivePending(false);
-    };
-    const timer = setTimeout(dismiss, 4000);
-    const onDocMouseDown = (e: MouseEvent) => {
-      const pill = confirmPillRef.current;
-      if (pill && e.target instanceof Node && pill.contains(e.target)) return;
-      dismiss();
-    };
-    // capture 阶段 —— 早于行自身的 onClick（避免点击行本身触发导航）
-    document.addEventListener('mousedown', onDocMouseDown, true);
-    return () => {
-      clearTimeout(timer);
-      document.removeEventListener('mousedown', onDocMouseDown, true);
-    };
-  }, [archivePending]);
-
   // 编辑态 / 切换 session 时一并撤回 pending，避免脏状态泄漏到下一次
   useEffect(() => {
     if (isEditing) setArchivePending(false);
@@ -729,8 +706,10 @@ export const SessionItem = withSidebarNavigation<SessionItemProps>(function Sess
       toast.warning(t('ccAgent.remoteSession.actionsUnavailable'));
       return;
     }
-    onAction(session.id, 'archive');
-  }, [remoteWritesBlocked, session.id, onAction, t]);
+    // 菜单入口与行内归档按钮同一套气泡确认:气泡锚在该按钮上(气泡打开期间按钮常显)。
+    prefetchDirtyWorktreeForRemoval(session.id, session.deviceLinkDeviceId);
+    setArchivePending(true);
+  }, [remoteWritesBlocked, session.id, session.deviceLinkDeviceId, t]);
 
   const handleUnarchiveSelect = useCallback(() => {
     if (remoteWritesBlocked) {
@@ -892,18 +871,25 @@ export const SessionItem = withSidebarNavigation<SessionItemProps>(function Sess
           <Undo size={14} strokeWidth={2} />
         </SessionAction>
       ) : canQuickArchive ? (
-        <SessionAction
-          label={t('ccAgent.sidebar.sessionMenu.archived')}
-          onClick={() => {
-            // 第一步:亮出 Confirm 胶囊,同时把 dirty 预检发出去。用户抬手
-            // 再点第二下的间隔足够那次 git status 跑完 → 归档零等待。
-            prefetchRemovalPreflight();
-            setArchivePending(true);
-          }}
-          isActive={isActive}
+        <ArchiveConfirmPopover
+          open={archivePending}
+          onOpenChange={setArchivePending}
+          sessionId={session.id}
+          deviceLinkDeviceId={session.deviceLinkDeviceId}
+          onConfirm={() => onAction(session.id, 'archive-now')}
         >
-          <Archive size={14} strokeWidth={2} />
-        </SessionAction>
+          <SessionAction
+            label={t('ccAgent.sidebar.sessionMenu.archived')}
+            onClick={() => {
+              // 点击后在按钮旁弹出气泡确认,同时预热 dirty 预检。
+              prefetchRemovalPreflight();
+              setArchivePending(true);
+            }}
+            isActive={isActive}
+          >
+            <Archive size={14} strokeWidth={2} />
+          </SessionAction>
+        </ArchiveConfirmPopover>
       ) : null}
     </>
   );
@@ -1166,37 +1152,10 @@ export const SessionItem = withSidebarNavigation<SessionItemProps>(function Sess
               )}
             </div>
 
-            {canQuickArchive && archivePending && (
-              <span
-                aria-hidden
-                className="invisible col-start-1 row-start-1 inline-block h-6 w-14"
-              />
-            )}
             {ordinalBadgeLabel != null && (
               <span aria-hidden className="invisible col-start-1 row-start-1 inline-flex">
                 <SessionOrdinalBadgeKbd label={ordinalBadgeLabel} />
               </span>
-            )}
-            {canQuickArchive && archivePending && (
-              <Button
-                variant="secondary"
-                tone="danger-surface"
-                size="xs"
-                compact
-                ref={confirmPillRef}
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setArchivePending(false);
-                  onAction(session.id, 'archive-now');
-                }}
-                onPointerDown={(e) => e.stopPropagation()}
-                onDoubleClick={(e) => e.stopPropagation()}
-                className="absolute right-0 top-0 w-14"
-                aria-label={t('ccAgent.sidebar.sessionMenu.archived')}
-              >
-                {t('ccAgent.sidebar.sessionMenu.archived')}
-              </Button>
             )}
             {/* Action 按钮组（hover/menu open 时浮现，archivePending 期间整组让位给红色 pill）。
               尺寸/视觉与 Project Header 的 ProjectAction 同套（size-5 / icon 14 /
@@ -1207,14 +1166,14 @@ export const SessionItem = withSidebarNavigation<SessionItemProps>(function Sess
                   按钮立即还原,符合用户对 "撤回 = 回到点击前" 的直觉预期。
                 - archived：More + Undo（lucide Undo），单击直接走 unarchive，
                   不像 Archive 那样需要二次确认 pill（unarchive 非破坏性）。 */}
-            {!navigationOnly && !archivePending && (
+            {!navigationOnly && (
               <>
                 {/* 入流占位只负责把标题挤窄;真正的按钮保持可聚焦,不能 display:none。 */}
                 <div
                   aria-hidden
                   className={cn(
                     'invisible col-start-1 row-start-1 h-6 items-center gap-0.5',
-                    menuPos !== null
+                    menuPos !== null || archivePending
                       ? 'flex'
                       : 'hidden group-hover:flex group-focus-within/slot:flex',
                   )}
@@ -1230,7 +1189,7 @@ export const SessionItem = withSidebarNavigation<SessionItemProps>(function Sess
                 <div
                   className={cn(
                     'absolute right-0 top-0 flex h-6 items-center gap-0.5',
-                    menuPos !== null
+                    menuPos !== null || archivePending
                       ? 'opacity-100'
                       : 'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100',
                   )}

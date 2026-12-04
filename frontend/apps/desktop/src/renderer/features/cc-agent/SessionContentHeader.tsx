@@ -64,10 +64,7 @@ import { OrcaRemoteLeadBadge } from './OrcaRemoteLeadBadge';
 import { BotTaskOwnerChip } from '@/features/bots/BotTaskOwnerChip';
 import { SessionRenameInput } from './SessionRenameInput';
 import { useSessionBoundSchedules } from '@/features/scheduler/lib/scheduleSessionBinding';
-import {
-  archiveConfirmDescription,
-  loadActiveBoundScheduleNames,
-} from '@/features/scheduler/lib/archiveScheduleWarning';
+import { ArchiveConfirmPopover } from './sidebar/ArchiveConfirmPopover';
 import { ScheduleBindingBadge } from './sidebar/ScheduleBindingBadge';
 import { RemoteProjectIcon } from './sidebar/RemoteProjectIcon';
 import { VendorIcon, agentKindToVendor } from '@/components/sidebar/VendorIcon';
@@ -240,6 +237,7 @@ export function SessionContentHeader({
   const [isEditing, setIsEditing] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuTriggerRef = useRef<HTMLButtonElement>(null);
+  const [archivePopoverOpen, setArchivePopoverOpen] = useState(false);
   const [tagEditorOpen, setTagEditorOpen] = useState(false);
   useEffect(() => {
     setMenuOpen(false);
@@ -505,45 +503,16 @@ export function SessionContentHeader({
           toast.warning(t('ccAgent.sidebar.archiveBlocked.attached'));
           return false;
         }
-        // 绑定了 active 自动化:后续运行会恢复原任务,需要确认。读本地缓存,排在 worktree 预检之前。
-        const scheduleNames =
-          (await loadActiveBoundScheduleNames([
-            { id: session.id, deviceLinkDeviceId: session.deviceLinkDeviceId },
-          ])).get(session.id) ?? [];
-        // **worktree 预检必须是最后一个前置条件**(codex review):原来这里用 Promise.all
-        // 一起等,dirty 先返回 clean、接管查询还在飞的那段时间就是 clean 结论的失效窗口。
-        // 改成接管结算之后再 resolve —— clean 一律重查(见 worktreeRemovalWarning),
-        // 拿到的是此刻的结论;菜单打开时的 prefetch 仍然热了 git cache。
-        // 远程列表已经乐观换桶；预检与确认期间保留当前详情，取消时恢复行。
-        const preflight = await resolveWorktreeRemovalPreflight(session.id, session.deviceLinkDeviceId);
+        // 自动化 / worktree 提醒与确认已在菜单旁的气泡(ArchiveConfirmPopover)里完成,
+        // 这里不再弹全局弹窗。
         if (!isCurrent()) return false;
-        // 归档不弹确认框 —— 可逆操作(菜单里就有「恢复」),与 sidebar 同口径。
-        // 免确认的判据是「**确认**干净」:worktree 脏、或预检失败拿不到结论('unknown')
-        // 都要确认 —— 归档会顺带回收 worktree,不能静默带走改动(greptile review)。
-        // 'unknown' 只弹普通归档确认,不摆 dirty 警告文案(那会谎称有未提交改动)。
-        if (preflight !== 'clean' || scheduleNames.length > 0) {
-          const ok = await confirmDialog({
-            title: t('ccAgent.sidebar.confirmArchive.title'),
-            description: archiveConfirmDescription(t, {
-              dirtyWorktree: preflight === 'dirty',
-              scheduleNames,
-            }),
-            confirmText: t('ccAgent.sidebar.confirmArchive.confirm'),
-            cancelText: t('ccAgent.sidebar.confirmArchive.cancel'),
-          });
-          if (!ok) {
-            return false;
-          }
-        }
         return true;
       },
     });
   }, [
-    confirmDialog,
     remoteWritesBlocked,
     runSessionAction,
     runningSessionIds,
-    session.deviceLinkDeviceId,
     session.id,
     showRemoteWriteBlockedToast,
     t,
@@ -735,6 +704,14 @@ export function SessionContentHeader({
               </button>
             </Tip>
           </DropdownMenuTrigger>
+          <ArchiveConfirmPopover
+            open={archivePopoverOpen}
+            onOpenChange={setArchivePopoverOpen}
+            sessionId={session.id}
+            deviceLinkDeviceId={session.deviceLinkDeviceId}
+            anchorRef={menuTriggerRef}
+            onConfirm={() => void handleArchive()}
+          />
           <SessionTaskMenu
             key={`${session.deviceLinkDeviceId ?? ''}:${session.id}`}
             session={session}
@@ -743,7 +720,7 @@ export function SessionContentHeader({
             returnFocus={() => menuTriggerRef.current?.focus()}
             onRename={startEdit}
             onPin={() => void handleTogglePin()}
-            onArchive={() => void handleArchive()}
+            onArchive={() => setArchivePopoverOpen(true)}
             onUnarchive={() => void handleUnarchive()}
             onDelete={() => void handleDelete()}
             onOpenInNewWindow={handleOpenInNewWindow}
