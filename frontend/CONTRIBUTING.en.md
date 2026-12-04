@@ -37,6 +37,9 @@ does not duplicate them.
 
 See [Desktop development, launch, and verification](docs/dev-rules/desktop-development.md)
 for startup, region selection, safe restarts, and verification commands.
+To build a local `.app` for your own use or testing (including common errors around
+Git LFS, the pnpm version, memory, and license notices), see
+[Local packaging and troubleshooting](docs/local-packaging.md) (written in Chinese).
 
 ### Mobile
 

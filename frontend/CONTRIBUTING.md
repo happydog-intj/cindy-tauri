@@ -30,6 +30,8 @@ Git LFS 和依赖安装。该文档是安装命令的唯一权威说明；本指
 
 启动方式、区域选择、安全重启和验证命令见
 [Desktop 开发、启动与验证](docs/dev-rules/desktop-development.md)。
+本地打包 `.app` 自用或联调（含 Git LFS、pnpm 版本、内存、许可声明等常见报错）见
+[本地打包与常见问题](docs/local-packaging.md)。
 
 ### 手机端
 
