@@ -14055,6 +14055,7 @@
       "projectContextLoaded": "Projektwissensdatenbank geladen",
       "contextRing": {
         "compactHint": "Klicken, um den Kontext zu komprimieren",
+        "compactButton": "Komprimieren",
         "codexPendingHint": "Die Einstellungen gelten ab dem nächsten Senden. Die aktuelle Auslastung ist noch nicht verfügbar.",
         "codexAutoHint": "Codex CLI verwaltet den Kontext und die automatische Komprimierung. Dieses Steuerelement ist schreibgeschützt.",
         "confirmTitle": "Kontext komprimieren?",

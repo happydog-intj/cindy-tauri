@@ -13989,6 +13989,7 @@
       "projectContextLoaded": "프로젝트 지식베이스 로드됨",
       "contextRing": {
         "compactHint": "클릭하여 컨텍스트 압축",
+        "compactButton": "압축",
         "codexPendingHint": "다음 전송 시 설정이 적용됩니다. 현재 사용량은 아직 확인되지 않았습니다.",
         "codexAutoHint": "Codex CLI가 컨텍스트와 자동 압축을 관리합니다. 여기서는 읽기만 가능합니다.",
         "confirmTitle": "컨텍스트를 압축할까요?",

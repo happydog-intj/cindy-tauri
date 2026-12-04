@@ -13989,6 +13989,7 @@
       "projectContextLoaded": "プロジェクトナレッジベースを読み込みました",
       "contextRing": {
         "compactHint": "クリックでコンテキストを圧縮",
+        "compactButton": "圧縮",
         "codexPendingHint": "次回の送信時に設定が適用されます。現在の使用量はまだ取得されていません。",
         "codexAutoHint": "コンテキストと自動圧縮は Codex CLI が管理します。ここは読み取り専用です。",
         "confirmTitle": "コンテキストを圧縮しますか?",

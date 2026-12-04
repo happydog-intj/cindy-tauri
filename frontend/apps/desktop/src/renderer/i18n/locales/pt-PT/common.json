@@ -14183,6 +14183,7 @@
       "projectContextLoaded": "Base de Conhecimento do Projeto carregada",
       "contextRing": {
         "compactHint": "Clique para compactar o contexto",
+        "compactButton": "Compactar",
         "codexPendingHint": "As definições aplicam-se ao próximo envio. A utilização atual ainda não está disponível.",
         "codexAutoHint": "O Codex CLI gere o contexto e a compactação automática. Este controlo é só de leitura.",
         "confirmTitle": "Compactar contexto?",

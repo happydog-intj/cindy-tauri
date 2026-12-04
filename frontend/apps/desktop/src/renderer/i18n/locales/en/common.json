@@ -14055,6 +14055,7 @@
       "projectContextLoaded": "Project Knowledge Base loaded",
       "contextRing": {
         "compactHint": "Click to compact context",
+        "compactButton": "Compact",
         "codexPendingHint": "Settings apply on the next send. Current usage is not yet available.",
         "codexAutoHint": "Codex CLI manages context and automatic compaction. This control is read-only.",
         "confirmTitle": "Compact context?",

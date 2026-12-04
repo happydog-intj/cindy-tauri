@@ -13989,6 +13989,7 @@
       "projectContextLoaded": "案之知识库已载",
       "contextRing": {
         "compactHint": "点此压缩上下文",
+        "compactButton": "压缩",
         "codexPendingHint": "设置将于下次遣讯时施行，今之耗用尚未读取。",
         "codexAutoHint": "Codex CLI 自理上下文与自动压缩，此处唯读。",
         "confirmTitle": "缩上下文乎？",

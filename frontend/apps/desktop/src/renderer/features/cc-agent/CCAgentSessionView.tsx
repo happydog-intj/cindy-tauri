@@ -77,6 +77,7 @@ import {
   Brain,
   Check,
   CornerUpLeft,
+  FoldVertical,
   Layers,
   Monitor,
   Sparkles,
@@ -4598,6 +4599,15 @@ function CCAgentSessionContent({
     t,
   ]);
 
+  // 上下文环浮层的压缩入口与输入框下方常驻 Compact 按钮共用同一个开关。
+  const canCompactNow =
+    !readOnly &&
+    compactChannel !== null &&
+    !(realAgentKind === 'pi' && !!session?.remoteHostId) &&
+    session != null &&
+    agentStatus.contextTokens > 0 &&
+    !(compactChannel === 'compact-session' && agentStatus.isRunning);
+
   const handleBeforeVoiceInputStart = useCallback(async () => {
     if (cindyMakeInputLocked || voiceModeOpen) return false;
     const { proceed } = await vendorAuthGate.checkAndConfirm('codex', { purpose: 'voice-input' });
@@ -6390,6 +6400,19 @@ function CCAgentSessionContent({
                       deviceLinkDeviceId={remoteDeviceId ?? null}
                       usageAccount={usageAccount}
                     />
+                    {canCompactNow && (
+                      <Tip text={t('ccAgent.layout.contextRing.compactHint')} side="top">
+                        <button
+                          type="button"
+                          onClick={() => void handleCompactRequest()}
+                          aria-label={t('ccAgent.layout.contextRing.compactButton')}
+                          className="flex h-5 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-12 text-[var(--text-secondary)] transition-colors hover:bg-sidebar-item-hover hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+                        >
+                          <FoldVertical size={12} strokeWidth={2} />
+                          {t('ccAgent.layout.contextRing.compactButton')}
+                        </button>
+                      </Tip>
+                    )}
                     <ContextCapacityRing
                       isRunning={agentStatus.isRunning}
                       sessionId={sessionId}
@@ -6420,12 +6443,7 @@ function CCAgentSessionContent({
                         // pi 回合运行中会拒绝压缩 → compact-session 通道在 running 时禁用
                         // (与 SessionContentHeader 的 runningSessionIds 一致,codex P1);
                         // claude-input 保留旧行为(turn 中可走 inputCoordinator)。
-                        !readOnly &&
-                        compactChannel !== null &&
-                        !(realAgentKind === 'pi' && !!session?.remoteHostId) &&
-                        session != null &&
-                        agentStatus.contextTokens > 0 &&
-                        !(compactChannel === 'compact-session' && agentStatus.isRunning)
+                        canCompactNow
                           ? handleCompactRequest
                           : undefined
                       }

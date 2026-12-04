@@ -13989,6 +13989,7 @@
       "projectContextLoaded": "案之知識庫已載",
       "contextRing": {
         "compactHint": "點此壓縮上下文",
+        "compactButton": "壓縮",
         "codexPendingHint": "設定將於下次遣訊時施行，今之耗用尚未讀取。",
         "codexAutoHint": "Codex CLI 自理上下文與自動壓縮，此處唯讀。",
         "confirmTitle": "縮上下文乎？",
