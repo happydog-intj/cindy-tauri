@@ -183,6 +183,27 @@ impl SessionCore {
         out
     }
 
+    /// `maker:input:steer`：回合进行中把消息插进当前回合（pi-rs `steer`）；没有回合在跑就按普通入队派发。
+    /// 返回 (是否受理, 动作)。`remove_from_queue`：先把同 clientId 的排队项摘掉（排队消息提升为插话）。
+    pub fn steer(&mut self, item: Value, remove_from_queue: bool) -> Result<(bool, Vec<Action>), String> {
+        let client_id = item["clientId"].as_str().ok_or("queued message requires clientId and text")?.to_string();
+        let text = item["text"].as_str().ok_or("queued message requires clientId and text")?.to_string();
+        if remove_from_queue {
+            self.queue.remove(&client_id);
+        }
+        if !self.queue.turn_in_progress() {
+            return Ok((true, self.enqueue(item)?));
+        }
+        let content = item["persistedContent"].as_str().unwrap_or(&text).to_string();
+        let mut out = Vec::new();
+        if !item["origin"].is_object() {
+            out.push(Action::UserMessage { client_id: client_id.clone(), content });
+        }
+        out.push(Action::Projection(self.queue.projection(&self.session_id)));
+        out.push(Action::SendToPi(json!({ "id": format!("steer-{client_id}"), "type": "steer", "message": text })));
+        Ok((true, out))
+    }
+
     /// 回合结束后继续派发下一条（外层在收到 Projection 且回合已收尾时调用）。
     pub fn after_settled(&mut self) -> Vec<Action> {
         if self.queue.turn_in_progress() {
@@ -429,6 +450,21 @@ mod tests {
         let Action::SendToPi(v) = &acts[0] else { panic!("expected immediate denial") };
         assert!(v["value"].as_str().unwrap().starts_with("user-deny:"));
         assert!(c.pending("s1").is_empty());
+    }
+
+    #[test]
+    fn steer_mid_turn_sends_steer_and_idle_steer_dispatches_a_prompt() {
+        let mut c = SessionCore::new("s1", Box::new(|_| {}));
+        let (ok, acts) = c.steer(json!({ "clientId": "a", "text": "first" }), false).unwrap();
+        assert!(ok);
+        assert!(acts.iter().any(|a| matches!(a, Action::SendToPi(v) if v["type"] == "prompt")), "空闲时按普通消息派发");
+        c.enqueue(json!({ "clientId": "q", "text": "queued" })).unwrap();
+        let (ok, acts) = c.steer(json!({ "clientId": "q", "text": "queued", "persistedContent": "P" }), true).unwrap();
+        assert!(ok);
+        assert!(acts.iter().any(|a| matches!(a, Action::SendToPi(v) if v["type"] == "steer" && v["message"] == "queued")));
+        assert!(acts.contains(&Action::UserMessage { client_id: "q".into(), content: "P".into() }));
+        assert_eq!(c.projection()["pendingQueue"], json!([]), "removeFromQueue 摘掉排队项");
+        assert!(c.steer(json!({ "text": "x" }), false).is_err());
     }
 
     #[test]

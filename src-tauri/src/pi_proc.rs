@@ -225,6 +225,12 @@ impl PiSession {
         Ok(self.projection())
     }
 
+    pub fn steer(&self, item: Value, remove_from_queue: bool) -> Result<bool, String> {
+        let (accepted, actions) = self.inner.lock().unwrap().core.steer(item, remove_from_queue)?;
+        self.run(actions);
+        Ok(accepted)
+    }
+
     pub fn projection(&self) -> Value {
         self.inner.lock().unwrap().core.projection()
     }

@@ -56,7 +56,7 @@ pub trait SessionFactory: Send + Sync + 'static {
 
 const PERMISSION_MODES: [&str; 6] = ["ask", "default", "acceptEdits", "plan", "auto", "bypassPermissions"];
 
-const OWNED: [&str; 22] = [
+const OWNED: [&str; 23] = [
     "maker:set-fast-mode",
     "maker:set-thinking-enabled",
     "maker:set-model",
@@ -68,6 +68,7 @@ const OWNED: [&str; 22] = [
     "maker:set-writable-dirs",
     "maker:input:get-projection",
     "maker:input:enqueue",
+    "maker:input:steer",
     "maker:input:stop",
     "maker:input:resume",
     "maker:input:clear-error",
@@ -412,6 +413,17 @@ impl MakerRegistry {
                     }
                 }
                 session.enqueue(item).map_err(|e| fail("INVALID_PARAMS", e))
+            }
+            "maker:input:steer" => {
+                let id = session_id_arg(args)?;
+                let item = args.get(1).cloned().unwrap_or(Value::Null);
+                if !item.is_object() || !item["clientId"].is_string() || !item["text"].is_string() {
+                    return Err(fail("INVALID_PARAMS", "queued message requires clientId and text"));
+                }
+                let remove = args.get(2).and_then(|o| o["removeFromQueue"].as_bool()).unwrap_or(false);
+                let opts = item.get("createOpts").cloned().unwrap_or(Value::Null);
+                let session = self.ensure(&id, Some(&opts))?;
+                session.steer(item, remove).map(|a| json!(a)).map_err(|e| fail("INVALID_PARAMS", e))
             }
             "maker:input:stop" => {
                 let id = session_id_arg(args)?;
