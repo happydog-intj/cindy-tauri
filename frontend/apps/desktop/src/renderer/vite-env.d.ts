@@ -7158,7 +7158,7 @@ interface ElectronAPI {
         /** 附带「最耗 token 的任务」数据;只有设置 → 用量历史需要。 */
         includeTasks?: boolean;
         forceRefresh?: boolean;
-      }) => Promise<import('../main/usage/usageHistory').UsageHistoryPayload>;
+      }) => Promise<import('../shared/mainTypes').UsageHistoryPayload>;
       onTodaySpendChanged: (
         cb: (p: {
           day: string;

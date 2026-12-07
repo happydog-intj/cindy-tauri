@@ -3426,12 +3426,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     }): Promise<{ cindyEnabled: boolean }> => ipcRenderer.invoke('skillhub:set-enabled', params),
     onLocalStateChanged: fanOutSkillhubLocalStateChanged,
     scan: (params: {
-      projects?: import('../main/skillhub/scanner').ProjectInput[];
+      projects?: import('../shared/mainTypes').ProjectInput[];
     }): Promise<{
       success: boolean;
       error?: string;
-      skills?: import('../main/skillhub/scanner').Skill[];
-      sources?: import('../main/skillhub/scanner').SourceReport[];
+      skills?: import('../shared/mainTypes').Skill[];
+      sources?: import('../shared/mainTypes').SourceReport[];
       pendingCleanups?: Array<{ token: string; name: string }>;
       learnSkillEnabled?: boolean;
     }> => ipcRenderer.invoke('skillhub:scan', params),
@@ -3450,7 +3450,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     }): Promise<{
       success: boolean;
       error?: string;
-      entries?: import('../main/skillhub/scanner').SkillFileEntry[];
+      entries?: import('../shared/mainTypes').SkillFileEntry[];
     }> => ipcRenderer.invoke('skillhub:list-children', params),
 
     // Read a sibling file (any text file inside a skill folder) for in-pane
@@ -3768,7 +3768,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     }): Promise<
       | {
           success: true;
-          summary: import('../main/skillhub/usageStore').SkillUsageSummary;
+          summary: import('../shared/mainTypes').SkillUsageSummary;
           refreshing: boolean;
         }
       | { success: false; error: string }
@@ -3784,7 +3784,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
       name: string;
       mdPath?: string;
     }): Promise<
-      | { success: true; context: import('../main/skillhub/usageStore').SkillUsageDiagnosisContext }
+      | { success: true; context: import('../shared/mainTypes').SkillUsageDiagnosisContext }
       | { success: false; error: string }
     > => ipcRenderer.invoke('skillhub:get-usage-diagnosis-context', params),
 
