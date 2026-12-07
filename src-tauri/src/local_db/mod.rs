@@ -72,6 +72,8 @@ pub struct LocalDb {
     pub(crate) boot_at: i64,
     pub(crate) env: Arc<dyn Env>,
     pub(crate) out: Arc<dyn Push>,
+    /// 提前建好、还没发送的任务（新建页输入时预建）。只在内存里记：重启后留在库里的空任务按普通任务处理。
+    pub(crate) provisional: Mutex<std::collections::HashSet<String>>,
 }
 
 pub const VISIBLE: &str = "m.session_id = s.id AND m.rewind_at IS NULL AND (s.cleared_at IS NULL OR m.created_at > s.cleared_at)";
@@ -105,7 +107,53 @@ impl LocalDb {
         conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;").map_err(|e| e.to_string())?;
         schema::migrate(&conn)?;
         let boot_at = env.now_ms();
-        Ok(Self { inner: Mutex::new(Inner { conn, persister: persist::Persister::default() }), file, data_dir: data_dir.to_path_buf(), boot_at, env, out })
+        Ok(Self { inner: Mutex::new(Inner { conn, persister: persist::Persister::default() }), file, data_dir: data_dir.to_path_buf(), boot_at, env, out, provisional: Mutex::new(Default::default()) })
+    }
+
+    pub fn is_provisional(&self, id: &str) -> bool {
+        self.provisional.lock().unwrap().contains(id)
+    }
+
+    /// `maker:session:commit-provisional`：未发送任务转为普通任务，并通知列表刷新。
+    pub fn commit_provisional(&self, id: &str) -> bool {
+        let was = self.provisional.lock().unwrap().remove(id);
+        if was {
+            self.out.push("local-db:sessions:created", json!({ "sessionId": id }));
+        }
+        was
+    }
+
+    /// `maker:session:discard-provisional` 的库部分：仍未发送、没有消息时才删行，并清掉为它新建且仍为空的对话目录。
+    /// 返回 true = 已删除。调用方负责先关掉它的 Agent。
+    pub fn discard_provisional_row(&self, id: &str) -> Result<bool, String> {
+        use rusqlite::OptionalExtension;
+        if !self.is_provisional(id) {
+            return Ok(false);
+        }
+        let g = self.inner.lock().unwrap();
+        let row: Option<(Option<i64>, Option<String>, Option<String>)> = g
+            .conn
+            .query_row("SELECT user_send_at, working_dir, workspace_kind FROM sessions WHERE id = ?", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .optional()
+            .map_err(|e| e.to_string())?;
+        let messages: i64 = g.conn.query_row("SELECT COUNT(*) FROM messages WHERE session_id = ?", [id], |r| r.get(0)).map_err(|e| e.to_string())?;
+        let deletable = matches!(&row, Some((None, _, _))) && messages == 0;
+        if !deletable {
+            // 已发送（或已不存在）：它现在是普通任务。
+            self.provisional.lock().unwrap().remove(id);
+            return Ok(false);
+        }
+        g.conn.execute("DELETE FROM sessions WHERE id = ? AND user_send_at IS NULL", [id]).map_err(|e| e.to_string())?;
+        if let Some((_, Some(dir), Some(kind))) = row {
+            let dir = PathBuf::from(dir);
+            if kind == "dialogue" && dir.file_name().and_then(|n| n.to_str()) == Some(id) && dir.starts_with(self.data_dir.join("dialogues")) {
+                let _ = std::fs::remove_dir(&dir); // 非空则保留
+            }
+        }
+        self.provisional.lock().unwrap().remove(id);
+        // 不发 patch：用户再输入时可能复用同一个 id。
+        self.out.push("local-db:sessions:created", json!({ "sessionId": id }));
+        Ok(true)
     }
 
     pub fn owns(channel: &str) -> bool {

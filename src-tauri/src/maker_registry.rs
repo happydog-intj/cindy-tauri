@@ -13,6 +13,7 @@
 
 #![allow(dead_code)]
 
+use crate::native;
 use crate::pi_proc::PiSession;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -56,7 +57,7 @@ pub trait SessionFactory: Send + Sync + 'static {
 
 const PERMISSION_MODES: [&str; 6] = ["ask", "default", "acceptEdits", "plan", "auto", "bypassPermissions"];
 
-const OWNED: [&str; 23] = [
+const OWNED: [&str; 26] = [
     "maker:set-fast-mode",
     "maker:set-thinking-enabled",
     "maker:set-model",
@@ -67,6 +68,9 @@ const OWNED: [&str; 23] = [
     "maker:set-extra-dirs",
     "maker:set-writable-dirs",
     "maker:input:get-projection",
+    "maker:session:prewarm",
+    "maker:session:discard-provisional",
+    "maker:session:commit-provisional",
     "maker:input:enqueue",
     "maker:input:steer",
     "maker:input:stop",
@@ -413,6 +417,31 @@ impl MakerRegistry {
                     }
                 }
                 session.enqueue(item).map_err(|e| fail("INVALID_PARAMS", e))
+            }
+            // 预热是性能优化，Rust 会话在首条消息时才拉起：不受理，前端照常走懒创建。
+            "maker:session:prewarm" => {
+                session_id_arg(args)?;
+                Ok(json!({ "accepted": false }))
+            }
+            "maker:session:discard-provisional" => {
+                let id = session_id_arg(args)?;
+                let Some(db) = native::LOCAL_DB.get() else { return Err(fail("PRECONDITION_FAILED", "local database is not ready")) };
+                if !db.is_provisional(&id) {
+                    return Ok(json!({ "discarded": false, "remaining": false }));
+                }
+                if self.get(&id).map(|s| s.turn_in_progress()).unwrap_or(false) {
+                    return Ok(json!({ "discarded": false, "remaining": true }));
+                }
+                if let Some(s) = self.sessions.lock().unwrap().remove(&id) {
+                    s.shutdown();
+                }
+                let discarded = db.discard_provisional_row(&id).map_err(|e| fail("INTERNAL", e))?;
+                Ok(json!({ "discarded": discarded, "remaining": !discarded && db.is_provisional(&id) }))
+            }
+            "maker:session:commit-provisional" => {
+                let id = session_id_arg(args)?;
+                let Some(db) = native::LOCAL_DB.get() else { return Err(fail("PRECONDITION_FAILED", "local database is not ready")) };
+                Ok(json!({ "committed": db.commit_provisional(&id) }))
             }
             "maker:input:steer" => {
                 let id = session_id_arg(args)?;

@@ -173,7 +173,9 @@ pub fn create(db: &LocalDb, conn: &Connection, body: &Value) -> Result<Value, St
             touch_recent_workdir(conn, project_dir.as_deref().unwrap_or(w), now)?;
         }
     }
-    if body.get("provisional") != Some(&json!(true)) {
+    if body.get("provisional") == Some(&json!(true)) {
+        db.provisional.lock().unwrap().insert(id.clone());
+    } else {
         db.out.push("local-db:sessions:created", json!({ "sessionId": id }));
     }
     Ok(to_session(&get_row(conn, &id)?.unwrap(), db.boot_at))
