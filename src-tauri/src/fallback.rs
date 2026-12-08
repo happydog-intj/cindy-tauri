@@ -88,6 +88,40 @@ pub fn sync(channel: &str) -> Option<Value> {
     })
 }
 
+/// Tauri 版没有对应子系统的读取类通道：回原版「空闲 / 未启用」时的形状，让渲染层正常显示空态而不是报错。
+fn idle_state(channel: &str) -> Option<Value> {
+    Some(match channel {
+        "agent-island:set-companion-chats" | "agent-island:set-remote-sessions" | "agent-island:set-visible-session" | "app:ready-for-bot"
+        | "voice-input:prewarm" | "worklouder-codex:publish-tasks" => json!({ "ok": true }),
+        "app:get-cindy-make-state" | "maker:sidebar-tab-window:get-state" | "local-db:bots:workbench:follow-scopes" | "maker:usage:reference-model-pricing" => json!({}),
+        "binding:list-attached" | "maker:session-background-activity:list" => json!({ "sessionIds": [] }),
+        "binding:resolve-session" => json!({ "attached": false, "identity": null, "displayName": null }),
+        "database-size-warning:get-settings" => json!({ "thresholdGiB": 10, "disabled": false, "isCustomized": false, "defaultThresholdGiB": 10 }),
+        "database-size-warning:get-status" => json!({ "databaseBytes": null }),
+        "deep-link:take-pending" | "local-db:maintenance:last-result" | "maker:get-context-window-bounds" | "maker:get-session-agent-switch-intent"
+        | "maker:chat:display-cache" | "maker:usage:model-pricing-v2" | "plugin-market:consume-removal-notice" | "voice-conversation:call-status"
+        | "voice-input:consume-shortcut-recovery-failure" => Value::Null,
+        "ghosts:card:list-by-session" => json!({ "cards": [] }),
+        "ghosts:take-pending-install" => json!({ "filePath": null }),
+        "learn:list-runs" => json!({ "runs": [], "ready": false }),
+        "local-db:subagent-runs:list" => json!({ "supported": false, "runs": [] }),
+        "ghosts:ui-prompts" | "maker:bot-group:outbox" | "maker:project-automation:pending-imports" | "maker:schedule:list" | "maker:turn-change-sets:list" => json!([]),
+        "maker:bot-group:list" => json!({ "ok": true, "groups": [] }),
+        "maker:companion-cloud:state" => json!({ "enabled": false, "selfDeviceId": null, "humanActorId": null, "actors": [], "demotedBotIds": [] }),
+        "maker:model-context-limit:get" => json!({ "limit": null, "isCustomized": false }),
+        "maker:plugins:get-state" => json!({ "effectiveEnabled": false, "productDefaultEnabled": false }),
+        "maker:remote-ssh:cc-mgr-list-pending-upgrades" => json!({ "pending": [] }),
+        "maker:remote-ssh:list" => json!({ "hosts": [], "warningCount": 0, "diagnostic": null }),
+        "maker:rsb-window:get-state" => json!({ "detached": false, "lastOpen": false, "open": false }),
+        "maker:schedule:list-sidebar-index-runs" => json!({ "runs": [], "inflightRunIds": [], "inflightPolicies": [] }),
+        "maker:session-background-activity" => json!({ "active": false }),
+        "maker:session-background-tasks:list" => json!({ "tasks": [], "pendingContinuations": 0 }),
+        "voice-input:global-shortcut:set" => json!({ "ok": false, "error": "global shortcut is not available in the Tauri build", "errorCode": "unavailable" }),
+        "worktree:restore-status" => json!({ "state": "no-worktree" }),
+        _ => return None,
+    })
+}
+
 fn unsupported(what: &str) -> Result<Value, String> {
     Err(format!("[UNSUPPORTED_CAPABILITY] {what} is not available in the Tauri build"))
 }
@@ -127,6 +161,12 @@ pub fn invoke(channel: &str, args: &[Value]) -> Result<Value, String> {
             }
             Ok(json!({ "switched": false, "agentKind": "pi", "model": args.get(2).cloned().unwrap_or_else(undefined), "engineReady": true, "sameEngineRevision": 0 }))
         }
+        other if idle_state(other).is_some() => Ok(idle_state(other).unwrap()),
+        "provider-share:command" | "provider-group:command" => unsupported("provider sharing / provider groups"),
+        "performance-trace:command" => match args.first().and_then(Value::as_str) {
+            Some("state") => Ok(json!({ "phase": "idle", "startedAt": null, "reportId": null, "uploaded": false, "partial": false, "durationMs": 0 })),
+            _ => unsupported("performance trace"),
+        },
         _ => {
             miss(0, channel);
             Err(format!("[NOT_IMPLEMENTED] {channel} is not available in the Tauri build yet"))
@@ -183,6 +223,8 @@ mod tests {
         assert!(invoke("remote-desktop:enable", &[]).unwrap_err().contains("UNSUPPORTED_CAPABILITY"));
         assert_eq!(invoke("remote-desktop:stop", &[]).unwrap(), undefined());
         assert_eq!(invoke("region-screenshot:compose-take", &[]).unwrap(), Value::Null);
+        assert_eq!(invoke("learn:list-runs", &[]).unwrap(), json!({ "runs": [], "ready": false }));
+        assert!(invoke("provider-share:command", &[]).unwrap_err().contains("UNSUPPORTED_CAPABILITY"));
         assert!(invoke("whatever:else", &[]).unwrap_err().starts_with("[NOT_IMPLEMENTED] whatever:else"));
     }
 

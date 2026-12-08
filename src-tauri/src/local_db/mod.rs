@@ -7,6 +7,7 @@ pub mod mapper;
 pub mod persist;
 pub mod schema;
 pub mod sql;
+mod git_context;
 mod messages;
 mod sessions;
 mod tabs;
@@ -157,7 +158,7 @@ impl LocalDb {
     }
 
     pub fn owns(channel: &str) -> bool {
-        channel.starts_with("local-db:right-sidebar-tabs:") || OWNED.contains(&channel)
+        channel.starts_with("local-db:right-sidebar-tabs:") || git_context::owns(channel) || OWNED.contains(&channel)
     }
 
     /// 归 Rust 的通道清单（host.activate 时告诉 sidecar，手机端的 invoke 据此转回来）。
@@ -175,6 +176,9 @@ impl LocalDb {
         let g = &mut *g;
         if let Some(rest) = channel.strip_prefix("local-db:right-sidebar-tabs:") {
             return tabs::invoke(self, &g.conn, rest, &a(0));
+        }
+        if git_context::owns(channel) {
+            return git_context::invoke(&g.conn, channel, &args);
         }
         match channel {
             "local-db:sessions:list" => sessions::list_value(self, &g.conn, &a(0), &a(1), &a(2)),
